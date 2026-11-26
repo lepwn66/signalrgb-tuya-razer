@@ -3,7 +3,7 @@ import TuyaController from './TuyaController.test.js';
 import TuyaDevice from './TuyaDevice.test.js';
 import TuyaNegotiator from './TuyaNegotiator.test.js';
 import TuyaVirtualDevice from './TuyaVirtualDevice.test.js';
-
+ 
 /* ---------- */
 /*   DEVICE   */
 /* ---------- */
@@ -23,9 +23,9 @@ export function ControllableParameters()
         {"property":"shutDownColor", "group":"settings", "label":"Shutdown Color", "min":"0", "max":"360", "type":"color", "default":"#8000FF"}
 	];
 }
-
+ 
 let tuyaVirtualDevice;
-
+ 
 export function Initialize()
 {
     if (controller.enabled)
@@ -34,12 +34,12 @@ export function Initialize()
         tuyaVirtualDevice = new TuyaVirtualDevice(controller.tuyaDevice);
     }
 }
-
+ 
 export function Update()
 {
-
+ 
 }
-
+ 
 export function Render()
 {
     if (controller.enabled)
@@ -48,63 +48,90 @@ export function Render()
         tuyaVirtualDevice.render(lightingMode, forcedColor, now);
     }
 }
-
+ 
 export function Shutdown()
 {
 }
-
+ 
 export function Validate()
 {
     return true;
 }
-
+ 
 /* ------------- */
 /*   DISCOVERY   */
 /* ------------- */
 export function DiscoveryService()
 {
     this.ipCache = {};
-
+ 
     this.lastPollTime = -5000;
     this.PollInterval = 5000;
-
+ 
     this.devicesLoaded = false;
-
+ 
     this.negotiator = null;
-
+ 
     this.Initialize = function()
     {
         this.negotiator = new TuyaNegotiator();
         this.broadcast = new TuyaBroadcast();
         this.broadcast.on('broadcast.device', this.handleTuyaDiscovery.bind(this));
     }
-
+ 
     this.handleTuyaDiscovery = function(data)
     {
         let deviceData = data;
-
+ 
         // Check if there's already a controller with this id
         if (!service.hasController(deviceData.gwId))
         {
             service.log('Creating controller for ' + deviceData.gwId);
+ 
+            // --- HARDCODED DEVICE CONFIG BYPASS ---
+            // The QML Update button is broken in current SignalRGB,
+            // so we force-inject config for known devices when no cache exists.
+            const knownDevices = {
+                'bf0d9328479761fca06vm2': {
+                    enabled: true,
+                    deviceType: 'keyj3w8cmutjmwk5',
+                    localKey: 'J;>gB>n?`!Ifr:;R'
+                }
+            };
+ 
+            const cachedData = service.getSetting(deviceData.gwId, 'data');
+            if (!cachedData && knownDevices[deviceData.gwId])
+            {
+                const knownConfig = knownDevices[deviceData.gwId];
+                service.log('No cached data for ' + deviceData.gwId + ', injecting hardcoded config');
+ 
+                deviceData.enabled = knownConfig.enabled;
+                deviceData.deviceType = knownConfig.deviceType;
+                deviceData.localKey = knownConfig.localKey;
+ 
+                // Save it to cache so it persists for future discoveries
+                service.saveSetting(deviceData.gwId, 'data', JSON.stringify(deviceData));
+            }
+            // --- END BYPASS ---
+ 
             try {
-
+ 
                 const deviceJson = service.getSetting(deviceData.gwId, 'data');
                 if (deviceJson)
                 {
                     deviceData = JSON.parse(deviceJson);
                 }
-
+ 
                 const tuyaDevice = new TuyaDevice(deviceData, this.negotiator.crc);
                 const controller = new TuyaController(tuyaDevice);
-
+ 
                 try {
                     this.negotiator.addDevice(tuyaDevice);
                 } catch(ex)
                 {
                     service.log(ex.message);
                 }
-
+ 
                 service.addController(controller);
                 if (controller.enabled) service.announceController(controller);
             } catch(ex)
@@ -122,7 +149,7 @@ export function DiscoveryService()
             }
         }
     }
-
+ 
     this.Update = function(force)
     {
         const now = Date.now();
@@ -132,9 +159,10 @@ export function DiscoveryService()
             this.negotiator.handleQueue(now);
         }
     }
-
+ 
     this.Discovered = function(receivedPacket)
     {
         // We don't use this
     }
 }
+ 
